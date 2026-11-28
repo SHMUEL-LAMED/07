@@ -6235,7 +6235,7 @@ const quick = (d, k) => {
 const nj = arr(d.jobs).length, mt = +k.mem.total || 0;
 const undo = d.undo && typeof d.undo === "object" ? d.undo : null;
 const ln = (go, t, s) => h`<button type="button" class="hm-ln" data-go="${go}"><span class="hm-lni" aria-hidden="true">${ico(go)}</span><span class="hm-lnt"><b>${t}</b><small>${s}</small></span></button>`;
-const body = h`<div class="btns hm-acts"><button type="button" class="btn w-only" data-x="home.tz" data-list="members">📣 צינתוק לכל החברים</button><button type="button" class="btn w-only" data-x="home.tz" data-list="admins">צינתוק למנהלים</button>${undo
+const body = h`<div class="btns hm-acts"><button type="button" class="btn w-only" data-x="home.tz" data-list="members">📣 צינתוק לכל החברים</button><button type="button" class="btn w-only" data-x="home.tz" data-list="general">צינתוק לרשימת הלא חשובים</button><button type="button" class="btn w-only" data-x="home.tz" data-list="admins">צינתוק למנהלים</button>${undo
 ? actBtn({ type: "undo" }, "↶ ביטול: " + (undo.desc || ""), "d")
 : h`<span class="mut small">אין פעולה לביטול</span>`}</div><h3>קיצורי דרך</h3><nav class="hm-links" aria-label="קישורים מהירים">${[
 ln("pending", "ממתינות", k.todo === 0 ? "הכול טופל" : k.todo === 1 ? "אחת מחכה" : k.todo + " מחכות"),
@@ -6397,11 +6397,11 @@ css: `
 `,
 });
 
-// צינתוק לרשימה (members / admins)
+// צינתוק לרשימה (members / general / admins)
 Actions.register("home.tz", async el => {
-const list = el.dataset.list === "admins" ? "admins" : "members";
+const list = ["admins", "general"].includes(el.dataset.list) ? el.dataset.list : "members";
 const line = Line.cur;
-const ok = list === "members" ? await Dlg.confirm2("צינתוק לכל החברים?") : await Dlg.confirm("לשלוח צינתוק למנהלים?");
+const ok = list === "members" ? await Dlg.confirm2("צינתוק לכל החברים?") : list === "general" ? await Dlg.confirm2("צינתוק רק לרשימת הלא חשובים (הרגילות)?") : await Dlg.confirm("לשלוח צינתוק למנהלים?");
 if (!ok) return;
 // בזמן חלון האישור עברו קו (למשל "חזרה" בדפדפן) – לא שולחים לקו האחר
 if (Line.cur !== line) throw new Error(SWITCHED);
