@@ -807,6 +807,12 @@ async function api2(req, env, ctx, u, name, D, auth, body, nm, who, admin, VIA, 
       for (const p of phones) rows.push([nmAll[p] || "", p, codes[p] || "", mstat[p] === true ? "פעיל" : mstat[p] === false ? "חסם" : "לא ברשימה", admins.includes(p) || p === D.OWNER ? "כן" : "", rsvp[p] ? "כן" : "", lg.per[p] || 0, lg.last[p] || ""]);
       return csvResp(rows, `members-${D.nowIL().slice(0, 10)}.csv`);
     }
+    case "callers": { // מספרים שהתקשרו לקו (יומני ימות של חצי שנה + ההודעות בארכיון) – לייבוא שמות מאנשי קשר
+      const [lg, ar] = await Promise.all([callLog(env, D, 6).catch(() => ({ per: {} })), D.kvGet(env, "archive", {})]);
+      const set = new Set(Object.keys(lg.per || {}));
+      for (const a of Object.values(ar)) if (a && a.p) set.add(a.p);
+      return json({ phones: [...set].filter(isPhone) });
+    }
     case "members_import": { // שורות {p, n}: חדש – מצטרף (כמו הוספה ידנית), קיים עם שם אחר – שינוי שם
       const rows = (Array.isArray(body.rows) ? body.rows : []).slice(0, 8).map(r => ({ p: String(r.p || "").replace(/\D/g, ""), n: String(r.n || "").trim().slice(0, 40) })).filter(r => isPhone(r.p) && r.n);
       if (!rows.length) return json({ error: "לא נמצאו שורות תקינות (מספר טלפון ושם)" }, 400);
