@@ -6971,7 +6971,7 @@ const chips = FLT.filter(f => !f[0] || f[0] === st || rows.some(r => f[2](r, own
 const n = f[0] ? rows.filter(r => f[2](r, owner)).length : rows.length;
 return h`<button type="button" class="chip" data-x="members.st" data-st="${f[0]}" aria-pressed="${st === f[0] ? "true" : "false"}">${f[1]} <b class="num">${n}</b></button>`;
 });
-const acts = h`${dlBtn("members_csv", h`${ico("download")} ייצוא לאקסל (CSV)`, "g", "members-" + todayIL() + ".csv")}<label class="btn s w-only">${ico("upload")} ייבוא מקובץ<input type="file" accept=".csv,.txt,text/csv" data-xfile="members.import" hidden></label>`;
+const acts = h`${dlBtn("members_csv", h`${ico("download")} ייצוא לאקסל (CSV)`, "g", "members-" + todayIL() + ".csv")}<label class="btn s w-only">${ico("upload")} ייבוא מקובץ<input type="file" accept=".csv,.txt,.vcf,text/csv,text/vcard" data-xfile="members.import" hidden></label>`;
 const table = shown.length
 ? h`<div class="tw"><table class="tbl mtbl"><thead><tr><th class="ck"><input type="checkbox" data-xc="members.selShown" aria-label="בחירת כל המוצגים"${allOn ? raw(" checked") : ""}${someOn ? raw(' data-some="1"') : ""}></th><th>שם</th><th class="hide-m">טלפון</th><th>צינתוקים</th><th class="hide-m">רגילות</th><th class="hide-m">אירוע</th><th class="num hide-m">שיחות החודש</th><th class="hide-m">כניסה אחרונה</th><th class="hide-m"><span class="sr-only">פעולות</span></th></tr></thead><tbody>${shown.map(r => row(r, owner))}</tbody></table></div>`
 : rows.length
@@ -7260,20 +7260,45 @@ if (p && n && !seen[p]) { seen[p] = 1; out.push({ p, n }); }
 });
 return out;
 };
+// קובץ אנשי קשר (vcf): שם (FN) ומספרים (TEL), כולל קידוד quoted-printable ומספרים בפורמט +972
+const qpDecode = v => { try { const b = String(v).replace(/=([0-9A-F]{2})/gi, (_, x) => String.fromCharCode(parseInt(x, 16))); return new TextDecoder().decode(Uint8Array.from(b, c => c.charCodeAt(0))); } catch { return v; } };
+const parseVcf = text => {
+const out = [], seen = {};
+String(text).replace(/=\r?\n/g, "").split(/BEGIN:VCARD/i).slice(1).forEach(card => {
+let n = ""; const tels = [];
+card.split(/\r?\n/).forEach(l => {
+const i = l.indexOf(":"); if (i < 0) return;
+const k = l.slice(0, i).toUpperCase(), v = l.slice(i + 1);
+if (k === "FN" || k.startsWith("FN;")) n = (/QUOTED-PRINTABLE/.test(k) ? qpDecode(v) : v).trim();
+else if (k === "TEL" || k.startsWith("TEL;")) tels.push(v);
+});
+n = n.replace(/\s+/g, " ").slice(0, 40);
+if (!/[\u0590-\u05FFA-Za-z]/.test(n)) return;
+tels.forEach(t => { let d = dg(t); if (d.startsWith("972")) d = "0" + d.slice(3); if (PH.test(d) && !seen[d]) { seen[d] = 1; out.push({ p: d, n }); } });
+});
+return out;
+};
 Actions.file("members.import", async file => {
-const rows = parseRows(await readText(file));
-if (!rows.length) throw new Error("לא נמצאו שורות עם מספר טלפון ושם");
+const text = await readText(file), vcf = /BEGIN:VCARD/i.test(text);
+let rows = vcf ? parseVcf(text) : parseRows(text);
+if (!rows.length) throw new Error(vcf ? "לא נמצאו אנשי קשר עם שם ומספר" : "לא נמצאו שורות עם מספר טלפון ושם");
 const names = state.names || {};
+if (vcf) {
+// מאנשי הקשר נלקחים רק מי שהתקשר לקו ועדיין אין לו שם. הקובץ עצמו לא נשלח לשרת
+const called = new Set(arr(((await api("callers")) || {}).phones));
+rows = rows.filter(r => called.has(r.p) && !names[r.p]);
+if (!rows.length) throw new Error("אין בקובץ אנשי קשר שהתקשרו לקו ועדיין אין להם שם");
+}
 const st = r => (!names[r.p] ? "new" : names[r.p] !== r.n ? "ren" : "same");
 const nNew = rows.filter(r => st(r) === "new").length, nRen = rows.filter(r => st(r) === "ren").length;
-const my = imp = { rows, total: rows.length, isNew: new Set(rows.filter(r => st(r) === "new").map(r => r.p)), line: Line.cur, hd: null };
+const my = imp = { vcf, rows, total: rows.length, isNew: new Set(rows.filter(r => st(r) === "new").map(r => r.p)), line: Line.cur, hd: null };
 my.hd = Modal.open({
-title: "ייבוא חברים", small: rows.length + " שורות", wide: true,
+title: vcf ? "ייבוא מאנשי קשר – מי שהתקשר לקו בלי שם" : "ייבוא חברים", small: rows.length + " שורות", wide: true,
 onClose: () => { if (imp === my) imp = null; },
 body: h`<div class="stack"><div class="tiles">${tile(nNew, "חדשים – יצטרפו", "good")}${tile(nRen, "שם שונה")}${tile(rows.length - nNew - nRen, "ללא שינוי")}</div>
-<div class="tw mcard-imp"><table class="tbl small"><thead><tr><th>שם בקובץ</th><th>טלפון</th><th>מצב</th></tr></thead><tbody>${rows.map(r => {
+<div class="tw mcard-imp"><table class="tbl small"><thead><tr>${vcf ? h`<th>לצרף</th>` : ""}<th>שם בקובץ</th><th>טלפון</th><th>מצב</th></tr></thead><tbody>${rows.map(r => {
 const s = st(r);
-return h`<tr><td>${r.n}</td><td>${phone(r.p)}</td><td>${s === "new" ? pill("חדש", "ok") : s === "ren" ? pill("עכשיו: " + names[r.p], "warn") : pill("קיים")}</td></tr>`;
+return h`<tr>${vcf ? h`<td><input type="checkbox" class="imp-sel" data-p="${r.p}" checked></td>` : ""}<td>${r.n}</td><td>${phone(r.p)}</td><td>${s === "new" ? pill("חדש", "ok") : s === "ren" ? pill("עכשיו: " + names[r.p], "warn") : pill("קיים")}</td></tr>`;
 })}</tbody></table></div></div>`,
 foot: h`<label class="chk"><input type="checkbox" id="imp-rename"> לעדכן גם שמות של חברים קיימים</label><span class="sp"></span><button type="button" class="btn g" data-x="close">ביטול</button><button type="button" class="btn p" id="imp-go" data-x="members.importGo">ייבוא</button>`,
 });
@@ -7282,7 +7307,8 @@ Actions.register("members.importGo", async () => {
 const job = imp;
 if (!job) return;
 if (!same(job.line)) { imp = null; if (job.hd) job.hd.close(); throw new Error("הקו הוחלף – יש לבחור את הקובץ מחדש"); }
-const { rows, line } = job, rename = !!($("#imp-rename") || {}).checked;
+let { rows } = job; const { line } = job, rename = !!($("#imp-rename") || {}).checked;
+if (job.vcf) { const on = new Set([...document.querySelectorAll(".imp-sel")].filter(x => x.checked).map(x => x.dataset.p)); rows = rows.filter(r => on.has(r.p)); if (!rows.length) throw new Error("לא סומן אף איש קשר"); }
 const nNew = rows.filter(r => job.isNew.has(r.p)).length;
 const again = rows.length < job.total;
 if (!await Dlg.confirm2((again ? "להמשיך את הייבוא (" + rows.length + " שורות שנשארו)? " : "לייבא? ") + nNew + " חברים חדשים יצטרפו לקבוצה") || !same(line)) return;
